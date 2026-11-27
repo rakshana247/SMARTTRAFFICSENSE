@@ -1,0 +1,6 @@
+{
+  "name": "Smart TrafficSense",
+  "description": "Intelligent traffic operations, incident triage, weather monitoring, and corridor route optimisation platform for Chennai.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
