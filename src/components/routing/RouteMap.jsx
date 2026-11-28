@@ -1,6 +1,19 @@
+
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { CHENNAI_CENTER } from '../../utils/demoData.js';
+
+const isValidCoordinate = (lat, lng) =>
+  Number.isFinite(Number(lat)) &&
+  Number.isFinite(Number(lng)) &&
+  lat !== null &&
+  lng !== null &&
+  lat !== '' &&
+  lng !== '' &&
+  Number(lat) >= -90 &&
+  Number(lat) <= 90 &&
+  Number(lng) >= -180 &&
+  Number(lng) <= 180;
 
 export default function RouteMap({
   origin,
@@ -31,9 +44,7 @@ export default function RouteMap({
     layerGroupRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
-    const handleResize = () => {
-      map.invalidateSize();
-    };
+    const handleResize = () => map.invalidateSize();
     window.addEventListener('resize', handleResize);
 
     return () => {
@@ -47,35 +58,57 @@ export default function RouteMap({
   useEffect(() => {
     const map = mapRef.current;
     const group = layerGroupRef.current;
+
     if (!map || !group) return;
 
     group.clearLayers();
     const boundsPoints = [];
 
-    // Plot corridor cameras
+    // Plot only cameras with valid coordinates.
     cameras.forEach((cam) => {
+      const lat = Number(cam.lat ?? cam.latitude);
+      const lng = Number(cam.lng ?? cam.longitude);
+
+      if (!isValidCoordinate(lat, lng)) return;
+
       const color =
-        cam.status === 'Online' ? '#10B981' : cam.status === 'Maintenance' ? '#F59E0B' : '#EF4444';
-      const marker = L.circleMarker([cam.lat, cam.lng], {
+        cam.status === 'Online'
+          ? '#10B981'
+          : cam.status === 'Maintenance'
+            ? '#F59E0B'
+            : '#EF4444';
+
+      const marker = L.circleMarker([lat, lng], {
         radius: 5,
         color,
         weight: 2,
         fillColor: '#0F172A',
         fillOpacity: 1,
       });
+
       marker.bindPopup(
-        `<div style="font-size:12px;"><strong>${cam.id}</strong><br/>${cam.name}<br/>Status: ${cam.status}</div>`
+        `<div style="font-size:12px;"><strong>${cam.id ?? 'Camera'}</strong><br/>${cam.name ?? 'Unnamed camera'}<br/>Status: ${cam.status ?? 'Unknown'}</div>`
       );
+
       marker.addTo(group);
+      boundsPoints.push([lat, lng]);
     });
 
-    // Plot routes (draw unselected first so selected sits on top)
+    // Draw unselected routes first.
     const ordered = [...routes].sort((a, b) =>
       a.id === selectedRouteId ? 1 : b.id === selectedRouteId ? -1 : 0
     );
 
     ordered.forEach((route) => {
-      if (!route.coordinates || route.coordinates.length < 2) return;
+      if (!Array.isArray(route.coordinates)) return;
+
+      const validPoints = route.coordinates.filter((pt) => {
+        if (!Array.isArray(pt) || pt.length < 2) return false;
+        return isValidCoordinate(pt[0], pt[1]);
+      });
+
+      if (validPoints.length < 2) return;
+
       const isSelected = route.id === selectedRouteId;
       const color = isSelected
         ? route.isRecommended
@@ -83,7 +116,7 @@ export default function RouteMap({
           : '#06B6D4'
         : '#64748B';
 
-      const polyline = L.polyline(route.coordinates, {
+      const polyline = L.polyline(validPoints, {
         color,
         weight: isSelected ? 5 : 3,
         opacity: isSelected ? 0.95 : 0.55,
@@ -95,40 +128,60 @@ export default function RouteMap({
       });
 
       polyline.bindPopup(
-        `<div style="font-size:12px;"><strong>${route.label}</strong><br/>Via: ${route.via}<br/>Distance: ${route.distanceKm} km</div>`
+        `<div style="font-size:12px;"><strong>${route.label ?? 'Route'}</strong><br/>Via: ${route.via ?? '—'}<br/>Distance: ${route.distanceKm ?? '—'} km</div>`
       );
+
       polyline.addTo(group);
-      route.coordinates.forEach((pt) => boundsPoints.push(pt));
+      boundsPoints.push(...validPoints);
     });
 
-    if (origin) {
-      const m = L.circleMarker([origin.lat, origin.lng], {
+    // Plot origin only when valid.
+    if (
+      origin &&
+      isValidCoordinate(origin.lat, origin.lng)
+    ) {
+      const lat = Number(origin.lat);
+      const lng = Number(origin.lng);
+
+      L.circleMarker([lat, lng], {
         radius: 8,
         color: '#10B981',
         weight: 3,
         fillColor: '#059669',
         fillOpacity: 0.9,
-      }).bindPopup(`<div style="font-size:12px;"><strong>Origin</strong><br/>${origin.name}</div>`);
-      m.addTo(group);
-      boundsPoints.push([origin.lat, origin.lng]);
+      })
+        .bindPopup(`<div style="font-size:12px;"><strong>Origin</strong><br/>${origin.name ?? ''}</div>`)
+        .addTo(group);
+
+      boundsPoints.push([lat, lng]);
     }
 
-    if (destination) {
-      const m = L.circleMarker([destination.lat, destination.lng], {
+    // Plot destination only when valid.
+    if (
+      destination &&
+      isValidCoordinate(destination.lat, destination.lng)
+    ) {
+      const lat = Number(destination.lat);
+      const lng = Number(destination.lng);
+
+      L.circleMarker([lat, lng], {
         radius: 8,
         color: '#EF4444',
         weight: 3,
         fillColor: '#DC2626',
         fillOpacity: 0.9,
-      }).bindPopup(
-        `<div style="font-size:12px;"><strong>Destination</strong><br/>${destination.name}</div>`
-      );
-      m.addTo(group);
-      boundsPoints.push([destination.lat, destination.lng]);
+      })
+        .bindPopup(`<div style="font-size:12px;"><strong>Destination</strong><br/>${destination.name ?? ''}</div>`)
+        .addTo(group);
+
+      boundsPoints.push([lat, lng]);
     }
 
     if (boundsPoints.length >= 2) {
-      map.fitBounds(boundsPoints, { padding: [40, 40], maxZoom: 15 });
+      map.fitBounds(boundsPoints, {
+        padding: [40, 40],
+        maxZoom: 15,
+      });
     }
   }, [origin, destination, routes, selectedRouteId, cameras, onSelectRoute]);
 
